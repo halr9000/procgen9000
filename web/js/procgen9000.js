@@ -2,10 +2,10 @@
  * Procgen 9000 - ComfyUI Frontend Extension
  *
  * Adds a live color swatch row beneath the style dropdown.
- * Clickable color swatches replace the RGB fields when Custom mode is used.
+ * Clicking any color opens a color picker, automatically switching to "Custom" mode.
  */
 
-import { app } from "../../scripts/app.js";
+import { app } from "../../../scripts/app.js";
 
 // Keep this in sync with nodes.py PALETTES
 const PALETTES = {
@@ -108,24 +108,24 @@ app.registerExtension({
             nodeType.prototype.onNodeCreated = function () {
                 const r = onNodeCreated ? onNodeCreated.apply(this, arguments) : undefined;
                 
-                // 1) Hide the original RGB widgets completely so they don't take up space
-                const customWidgets = [
-                    "sky_r", "sky_g", "sky_b",
-                    "sun_r", "sun_g", "sun_b",
-                    "layer1_r", "layer1_g", "layer1_b",
-                    "layer2_r", "layer2_g", "layer2_b",
-                    "layer3_r", "layer3_g", "layer3_b",
-                    "layer4_r", "layer4_g", "layer4_b"
-                ];
-
-                for (const w of this.widgets) {
-                    if (customWidgets.includes(w.name)) {
-                        w.type = "hidden";
-                        w.computeSize = () => [0, 0];
-                    }
+                // Hide the custom_colors JSON string widget permanently
+                const customColorsWidget = this.widgets.find(w => w.name === "custom_colors");
+                if (customColorsWidget) {
+                    customColorsWidget.type = "hidden";
+                    customColorsWidget.computeSize = () => [0, 0];
                 }
 
-                // 2) Add Custom HTML Widget for Swatches
+                // Container to prevent the swatch from stretching vertically
+                const container = document.createElement("div");
+                Object.assign(container.style, {
+                    width: "100%",
+                    height: "100%",
+                    display: "flex",
+                    alignItems: "flex-start", // Keeps the swatch at the top and prevents stretching
+                    justifyContent: "center",
+                });
+
+                // Add Custom HTML Widget for Swatches
                 const swatchEl = document.createElement("div");
                 Object.assign(swatchEl.style, {
                     display: "flex",
@@ -139,41 +139,48 @@ app.registerExtension({
                     border: "1px solid #000"
                 });
                 
-                const swatchWidget = this.addDOMWidget("swatches", "swatches", swatchEl, {
+                container.appendChild(swatchEl);
+                
+                const swatchWidget = this.addDOMWidget("swatches", "swatches", container, {
                     serialize: false,
                     hideOnZoom: false,
                 });
+                swatchWidget.computeSize = () => [0, 32];
 
                 // Create a hidden color input for the color picker
                 const colorInput = document.createElement("input");
                 colorInput.type = "color";
-                colorInput.style.display = "none";
+                Object.assign(colorInput.style, {
+                    position: "fixed",
+                    opacity: "0",
+                    pointerEvents: "none",
+                    zIndex: "9999",
+                });
                 document.body.appendChild(colorInput);
 
-                let activeColorIndex = null;
-                const widgetMap = [
-                    ["sky_r", "sky_g", "sky_b"],
-                    ["sun_r", "sun_g", "sun_b"],
-                    ["layer1_r", "layer1_g", "layer1_b"],
-                    ["layer2_r", "layer2_g", "layer2_b"],
-                    ["layer3_r", "layer3_g", "layer3_b"],
-                    ["layer4_r", "layer4_g", "layer4_b"]
-                ];
+                let activeColorType = null; // 'sky', 'sun', or 'layerX'
+                let activeColorIndex = null; // index for layers
 
                 colorInput.addEventListener("input", (e) => {
-                    if (activeColorIndex !== null) {
-                        const hex = e.target.value;
-                        const rStr = parseInt(hex.substring(1, 3), 16);
-                        const gStr = parseInt(hex.substring(3, 5), 16);
-                        const bStr = parseInt(hex.substring(5, 7), 16);
-                        
-                        const widgetsToUpdate = widgetMap[activeColorIndex];
-                        this.widgets.find(w => w.name === widgetsToUpdate[0]).value = rStr;
-                        this.widgets.find(w => w.name === widgetsToUpdate[1]).value = gStr;
-                        this.widgets.find(w => w.name === widgetsToUpdate[2]).value = bStr;
-                        
-                        updateSwatches();
+                    const hex = e.target.value;
+                    const r = parseInt(hex.substring(1, 3), 16);
+                    const g = parseInt(hex.substring(3, 5), 16);
+                    const b = parseInt(hex.substring(5, 7), 16);
+                    const rgb = [r, g, b];
+
+                    let currentPalette;
+                    try {
+                        currentPalette = JSON.parse(customColorsWidget.value || "{}");
+                    } catch(err) {
+                        currentPalette = JSON.parse(JSON.stringify(PALETTES["Twilight"])); // Fallback
                     }
+
+                    if (activeColorType === "sky") currentPalette.sky = rgb;
+                    else if (activeColorType === "sun") currentPalette.sun = rgb;
+                    else if (activeColorType === "layer") currentPalette.layers[activeColorIndex] = rgb;
+
+                    customColorsWidget.value = JSON.stringify(currentPalette);
+                    updateSwatches();
                 });
 
                 const styleWidget = this.widgets.find((w) => w.name === "style");
@@ -185,65 +192,62 @@ app.registerExtension({
                 const updateSwatches = () => {
                     const style = styleWidget.value;
                     let palette = null;
-                    const isCustom = (style === "Custom");
 
-                    if (isCustom) {
-                        const getW = (n) => this.widgets.find(w => w.name === n)?.value || 0;
-                        palette = {
-                            sky: [getW("sky_r"), getW("sky_g"), getW("sky_b")],
-                            sun: [getW("sun_r"), getW("sun_g"), getW("sun_b")],
-                            layers: [
-                                [getW("layer1_r"), getW("layer1_g"), getW("layer1_b")],
-                                [getW("layer2_r"), getW("layer2_g"), getW("layer2_b")],
-                                [getW("layer3_r"), getW("layer3_g"), getW("layer3_b")],
-                                [getW("layer4_r"), getW("layer4_g"), getW("layer4_b")],
-                            ]
-                        };
+                    if (style === "Custom") {
+                        try {
+                            palette = JSON.parse(customColorsWidget.value);
+                            // validate structure
+                            if (!palette.sky || !palette.sun || !palette.layers) throw new Error();
+                        } catch(err) {
+                            // Default to Twilight structure if empty or invalid
+                            palette = JSON.parse(JSON.stringify(PALETTES["Twilight"]));
+                            customColorsWidget.value = JSON.stringify(palette);
+                        }
                     } else if (style === "Random") {
                         palette = getRandomPalette(seedWidget.value);
                     } else {
-                        palette = PALETTES[style];
+                        palette = PALETTES[style] || PALETTES["Twilight"];
                     }
-
-                    if (!palette) return;
 
                     swatchEl.innerHTML = "";
                     
-                    const addSwatch = (colorArr, flex, index, title) => {
+                    const addSwatch = (colorArr, flex, type, index, title) => {
                         const s = document.createElement("div");
                         s.style.flex = flex;
                         s.style.backgroundColor = toRGB(colorArr);
-                        s.title = isCustom ? `Click to change ${title} color` : title;
-                        s.style.cursor = isCustom ? "pointer" : "default";
+                        s.title = `Click to customize ${title} color`;
+                        s.style.cursor = "pointer";
                         
-                        if (isCustom) {
-                            s.onclick = () => {
-                                activeColorIndex = index;
-                                colorInput.value = toHex(colorArr);
-                                colorInput.click();
-                            };
-                        }
+                        s.onclick = (e) => {
+                            // If not already Custom, switch to Custom and save the current view's palette
+                            if (styleWidget.value !== "Custom") {
+                                styleWidget.value = "Custom";
+                                customColorsWidget.value = JSON.stringify(palette);
+                                styleWidget.callback && styleWidget.callback(styleWidget.value);
+                            }
+                            activeColorType = type;
+                            activeColorIndex = index;
+                            colorInput.value = toHex(colorArr);
+                            
+                            // Move the invisible input to the mouse cursor so the picker spawns there
+                            colorInput.style.left = e.clientX + "px";
+                            colorInput.style.top = e.clientY + "px";
+                            colorInput.click();
+                        };
+                        
                         swatchEl.appendChild(s);
                     };
 
-                    addSwatch(palette.sky, "2", 0, "Sky");
-                    addSwatch(palette.sun, "1", 1, "Sun");
+                    addSwatch(palette.sky, "2", "sky", null, "Sky");
+                    addSwatch(palette.sun, "1", "sun", null, "Sun");
                     palette.layers.forEach((layerColor, i) => {
-                        addSwatch(layerColor, "1.5", 2 + i, `Layer ${i + 1}`);
+                        addSwatch(layerColor, "1.5", "layer", i, `Layer ${i + 1}`);
                     });
                 };
 
                 const origStyleCallback = styleWidget.callback;
                 styleWidget.callback = function() {
                     if (origStyleCallback) origStyleCallback.apply(this, arguments);
-                    
-                    // If we just switched to custom, we might want to copy the current palette's colors into the widgets
-                    // so it doesn't default back to Twilight colors if we were on Forest.
-                    if (styleWidget.value === "Custom") {
-                        // We will just let it be whatever the Custom widgets already have 
-                        // (which is Twilight by default from nodes.py).
-                    }
-                    
                     updateSwatches();
                 };
 
@@ -253,11 +257,15 @@ app.registerExtension({
                     if (styleWidget.value === "Random") updateSwatches();
                 };
 
+                // Initial size fix
                 setTimeout(() => {
-                    this.setSize(this.computeSize());
+                    const sz = this.computeSize();
+                    // Guarantee there is enough space for the swatch
+                    sz[1] = Math.max(sz[1], 160);
+                    this.setSize(sz);
                     app.graph.setDirtyCanvas(true, true);
                     updateSwatches();
-                }, 100);
+                }, 50);
 
                 return r;
             };

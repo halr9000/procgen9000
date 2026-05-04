@@ -244,25 +244,7 @@ class LandscapeGeneratorNode:
                 }),
             },
             "optional": {
-                # Custom / Random-preview color inputs
-                "sky_r": ("INT", {"default": 34, "min": 0, "max": 255}),
-                "sky_g": ("INT", {"default": 13, "min": 0, "max": 255}),
-                "sky_b": ("INT", {"default": 64, "min": 0, "max": 255}),
-                "sun_r": ("INT", {"default": 255, "min": 0, "max": 255}),
-                "sun_g": ("INT", {"default": 180, "min": 0, "max": 255}),
-                "sun_b": ("INT", {"default": 60, "min": 0, "max": 255}),
-                "layer1_r": ("INT", {"default": 85, "min": 0, "max": 255}),
-                "layer1_g": ("INT", {"default": 40, "min": 0, "max": 255}),
-                "layer1_b": ("INT", {"default": 120, "min": 0, "max": 255}),
-                "layer2_r": ("INT", {"default": 55, "min": 0, "max": 255}),
-                "layer2_g": ("INT", {"default": 20, "min": 0, "max": 255}),
-                "layer2_b": ("INT", {"default": 90, "min": 0, "max": 255}),
-                "layer3_r": ("INT", {"default": 35, "min": 0, "max": 255}),
-                "layer3_g": ("INT", {"default": 10, "min": 0, "max": 255}),
-                "layer3_b": ("INT", {"default": 65, "min": 0, "max": 255}),
-                "layer4_r": ("INT", {"default": 18, "min": 0, "max": 255}),
-                "layer4_g": ("INT", {"default": 5, "min": 0, "max": 255}),
-                "layer4_b": ("INT", {"default": 40, "min": 0, "max": 255}),
+                "custom_colors": ("STRING", {"default": ""}),
             },
         }
 
@@ -284,28 +266,23 @@ class LandscapeGeneratorNode:
         height,
         style,
         show_sun,
-        sky_r=34, sky_g=13, sky_b=64,
-        sun_r=255, sun_g=180, sun_b=60,
-        layer1_r=85, layer1_g=40, layer1_b=120,
-        layer2_r=55, layer2_g=20, layer2_b=90,
-        layer3_r=35, layer3_g=10, layer3_b=65,
-        layer4_r=18, layer4_g=5, layer4_b=40,
+        custom_colors="",
     ):
         # Seed Python's built-in random for the algorithm
         _random.seed(seed)
 
         # Resolve palette
         if style == "Custom":
-            palette = {
-                "sky": (sky_r, sky_g, sky_b),
-                "sun": (sun_r, sun_g, sun_b),
-                "layers": [
-                    (layer1_r, layer1_g, layer1_b),
-                    (layer2_r, layer2_g, layer2_b),
-                    (layer3_r, layer3_g, layer3_b),
-                    (layer4_r, layer4_g, layer4_b),
-                ],
-            }
+            try:
+                import json
+                parsed = json.loads(custom_colors)
+                palette = {
+                    "sky": tuple(parsed.get("sky", PALETTES["Twilight"]["sky"])),
+                    "sun": tuple(parsed.get("sun", PALETTES["Twilight"]["sun"])),
+                    "layers": [tuple(l) for l in parsed.get("layers", PALETTES["Twilight"]["layers"])],
+                }
+            except Exception:
+                palette = PALETTES["Twilight"]
         elif style == "Random":
             palette = random_palette(seed)
         else:
