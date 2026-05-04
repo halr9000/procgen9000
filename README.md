@@ -1,6 +1,8 @@
 # Procgen 9000 🏔️
 
-A **ComfyUI custom node toolkit** that includes a procedural 2D landscape image generator using the **Midpoint Displacement algorithm**, as described in [this blog post](https://bitesofcode.wordpress.com/2016/12/23/landscape-generation-using-midpoint-displacement/).
+A **ComfyUI custom node toolkit** focused on providing several ways to procedurally generate images to be used as seeds for image-to-image (img2img) and ControlNet workflows. 
+
+The first node in this set is a procedural 2D landscape image generator using the **Midpoint Displacement algorithm**, as described in [this blog post](https://bitesofcode.wordpress.com/2016/12/23/landscape-generation-using-midpoint-displacement/).
 
 ## Features
 
